@@ -32,11 +32,16 @@ function isRetryableModelError(err) {
   return /\b(504|503|429|404)\b|DEADLINE_EXCEEDED|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|fetch failed|timeout|socket/i.test(msg);
 }
 
-async function generateJsonWithFallback(ai, models, { contents, config }) {
+async function generateJsonWithFallback(ai, models, { contents, config, validate }) {
   for (const model of models) {
     try {
       const response = await ai.models.generateContent({ model, contents, config });
-      return JSON.parse(response.text);
+      const parsed = JSON.parse(response.text);
+      if (validate && !validate(parsed)) {
+        console.warn(`Model ${model} returned invalid or minified output, trying next...`);
+        continue;
+      }
+      return parsed;
     } catch (err) {
       if (isRetryableModelError(err)) {
         console.warn(`Model ${model} failed (${err?.status || err?.code || err?.name || 'error'}), trying next...`);
@@ -172,6 +177,8 @@ export async function generateFixes({ files, findings }) {
     .map((f) => `--- FILE: ${f.path} ---\n${f.content}`)
     .join('\n\n');
 
+  const origMap = new Map(targetFiles.map((f) => [f.path, f.content]));
+
   return generateJsonWithFallback(ai, models, {
     contents: [
       {
@@ -183,6 +190,7 @@ export async function generateFixes({ files, findings }) {
         'You are no-BS, an automated code fixer.',
         'Return full, valid, ready-to-commit file contents in "after" for only the files that need changes (at most 4 files).',
         'Rules:',
+        '- Preserve readable multi-line formatting and indentation with real newline characters (\\n). Never minify a file onto a single line and never truncate a file.',
         '- Keep the app working and preserve valid structure.',
         '- Make minimal, clean fixes for the reported findings.',
         '- Remove fake placeholder stats rather than inventing new fake numbers.',
@@ -193,6 +201,17 @@ export async function generateFixes({ files, findings }) {
       ].join(' '),
       responseMimeType: 'application/json',
       responseSchema: FIX_SCHEMA,
+    },
+    validate: (data) => {
+      const patches = data?.patches;
+      if (!Array.isArray(patches) || patches.length === 0) return false;
+      for (const p of patches) {
+        const before = origMap.get(p.file);
+        if (before === undefined) continue;
+        if (typeof p.after !== 'string' || p.after.trim().length < 20) return false;
+        if (before.split('\n').length >= 8 && p.after.split('\n').length < 4) return false;
+      }
+      return true;
     },
   });
 }
