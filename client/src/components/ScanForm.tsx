@@ -44,14 +44,14 @@ export function ScanForm({
   }
 
   return (
-    <section className="rounded-md border border-[#d0d7de] bg-[#f6f8fa] p-4 sm:p-6">
+    <section className="rounded-md border border-[#30363d] bg-[#161b22] p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h2 className="text-base font-semibold text-[#1f2328]">Scan a repository</h2>
+        <h2 className="text-base font-semibold text-[#f0f6fc]">Scan a repository</h2>
         <button
           type="button"
           onClick={handleLoadDemo}
           disabled={loading}
-          className="rounded-md border border-[#d0d7de] bg-[#ffffff] px-3 py-1.5 text-xs font-medium text-[#1f2328] hover:bg-[#f3f4f6] disabled:opacity-50 cursor-pointer"
+          className="rounded-md border border-[#30363d] bg-[#21262d] px-3 py-1.5 text-xs font-medium text-[#e6edf3] hover:bg-[#30363d] hover:border-[#8b949e] disabled:opacity-50 cursor-pointer"
         >
           Load demo
         </button>
@@ -60,7 +60,7 @@ export function ScanForm({
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="repo-url" className="block text-sm font-medium text-[#1f2328] mb-1.5">
+            <label htmlFor="repo-url" className="block text-sm font-medium text-[#e6edf3] mb-1.5">
               GitHub repo URL
             </label>
             <input
@@ -70,12 +70,12 @@ export function ScanForm({
               value={repoUrl}
               onChange={(e) => onRepoUrlChange(e.target.value)}
               placeholder="https://github.com/owner/repo"
-              className="w-full rounded-md border border-[#d0d7de] bg-[#ffffff] px-3 py-2 text-sm text-[#1f2328] placeholder:text-[#59636e]"
+              className="w-full rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-2 text-sm text-[#e6edf3] placeholder:text-[#8b949e]"
             />
           </div>
 
           <div>
-            <label htmlFor="live-url" className="block text-sm font-medium text-[#1f2328] mb-1.5">
+            <label htmlFor="live-url" className="block text-sm font-medium text-[#e6edf3] mb-1.5">
               Live site URL (optional)
             </label>
             <input
@@ -84,7 +84,7 @@ export function ScanForm({
               value={liveUrl}
               onChange={(e) => onLiveUrlChange(e.target.value)}
               placeholder="https://your-site.example.com"
-              className="w-full rounded-md border border-[#d0d7de] bg-[#ffffff] px-3 py-2 text-sm text-[#1f2328] placeholder:text-[#59636e]"
+              className="w-full rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-2 text-sm text-[#e6edf3] placeholder:text-[#8b949e]"
             />
           </div>
         </div>
@@ -93,13 +93,13 @@ export function ScanForm({
           <button
             type="submit"
             disabled={loading || !repoUrl.trim()}
-            className="rounded-md bg-[#1f883d] px-4 py-2 text-sm font-semibold text-[#ffffff] hover:bg-[#1a7f37] disabled:opacity-50 cursor-pointer"
+            className="rounded-md border border-[#2ea043] bg-[#238636] px-4 py-2 text-sm font-semibold text-[#ffffff] hover:bg-[#2ea043] disabled:opacity-50 cursor-pointer"
           >
             {loading ? 'Scanning' : 'Scan'}
           </button>
 
           {loading && (
-            <span className="text-sm text-[#59636e]" aria-live="polite">
+            <span className="text-sm text-[#8b949e]" aria-live="polite">
               {LOADING_STEPS[stepIdx]}
             </span>
           )}

@@ -104,10 +104,10 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#ffffff] text-[#1f2328]">
-      <header className="border-b border-[#d0d7de] bg-[#f6f8fa]">
+    <div className="min-h-screen bg-[#0d1117] text-[#e6edf3]">
+      <header className="border-b border-[#30363d] bg-[#010409]">
         <div className="mx-auto max-w-5xl px-4 py-3 sm:px-6">
-          <h1 className="text-lg font-semibold text-[#1f2328]">no-BS</h1>
+          <h1 className="text-lg font-semibold text-[#f0f6fc]">no-BS</h1>
         </div>
       </header>
 
@@ -122,7 +122,7 @@ export function App() {
         />
 
         {scanError && (
-          <div className="rounded-md border border-[#cf222e] bg-[#ffebe9] p-4 text-sm text-[#1f2328]">
+          <div className="rounded-md border border-[#f85149] bg-[#2b1417] p-4 text-sm text-[#f0f6fc]">
             {scanError}
           </div>
         )}
@@ -132,7 +132,7 @@ export function App() {
             <SlopReport report={report} />
 
             {fixError && (
-              <div className="rounded-md border border-[#cf222e] bg-[#ffebe9] p-4 text-sm text-[#1f2328]">
+              <div className="rounded-md border border-[#f85149] bg-[#2b1417] p-4 text-sm text-[#f0f6fc]">
                 {fixError}
               </div>
             )}
