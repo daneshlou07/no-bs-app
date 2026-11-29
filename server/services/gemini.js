@@ -1,12 +1,52 @@
 import { GoogleGenAI, Type } from '@google/genai';
 
+const DEFAULT_MODELS = [
+  'gemini-3.6-flash',
+  'gemini-3.5-flash',
+  'gemini-3-flash-preview',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+];
+
 function getClient() {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || !apiKey.trim()) {
     throw new Error('GEMINI_API_KEY missing. Add it to your .env file or Cloud Run environment variables.');
   }
-  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
-  return { ai: new GoogleGenAI({ apiKey: apiKey.trim() }), model };
+  const configured = process.env.GEMINI_MODEL?.trim();
+  const models = [...new Set([configured, ...DEFAULT_MODELS].filter(Boolean))];
+  return {
+    ai: new GoogleGenAI({ apiKey: apiKey.trim(), httpOptions: { timeout: 25000 } }),
+    models,
+  };
+}
+
+function isRetryableModelError(err) {
+  const status = err?.status || err?.code;
+  if (status === 504 || status === 503 || status === 429 || status === 404) return true;
+  const name = String(err?.name || '');
+  if (/TimeoutError|AbortError/i.test(name)) return true;
+  const msg = String(err?.message || err || '');
+  return /\b(504|503|429|404)\b|DEADLINE_EXCEEDED|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|ETIMEDOUT|timeout/i.test(msg);
+}
+
+async function generateJsonWithFallback(ai, models, { contents, config }) {
+  let lastError;
+  for (const model of models) {
+    try {
+      const response = await ai.models.generateContent({ model, contents, config });
+      return JSON.parse(response.text);
+    } catch (err) {
+      lastError = err;
+      if (isRetryableModelError(err)) {
+        console.warn(`Model ${model} unavailable, trying next...`);
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
 }
 
 const SCAN_SCHEMA = {
@@ -66,7 +106,7 @@ const FIX_SCHEMA = {
 };
 
 export async function scanWithGemini({ files, dom, screenshots }) {
-  const { ai, model } = getClient();
+  const { ai, models } = getClient();
 
   const fileText = files
     .map((f) => `--- FILE: ${f.path} ---\n${f.content}`)
@@ -100,8 +140,7 @@ export async function scanWithGemini({ files, dom, screenshots }) {
     text: `Inspect these repository files and live site data.\n\n${domText}\n\nRepository files:\n${fileText}`,
   });
 
-  const response = await ai.models.generateContent({
-    model,
+  return generateJsonWithFallback(ai, models, {
     contents: parts,
     config: {
       systemInstruction: [
@@ -119,19 +158,16 @@ export async function scanWithGemini({ files, dom, screenshots }) {
       responseSchema: SCAN_SCHEMA,
     },
   });
-
-  return JSON.parse(response.text);
 }
 
 export async function generateFixes({ files, findings }) {
-  const { ai, model } = getClient();
+  const { ai, models } = getClient();
 
   const fileText = files
     .map((f) => `--- FILE: ${f.path} ---\n${f.content}`)
     .join('\n\n');
 
-  const response = await ai.models.generateContent({
-    model,
+  return generateJsonWithFallback(ai, models, {
     contents: [
       {
         text: `Findings to fix:\n${JSON.stringify(findings, null, 2)}\n\nOriginal files:\n${fileText}`,
@@ -154,6 +190,4 @@ export async function generateFixes({ files, findings }) {
       responseSchema: FIX_SCHEMA,
     },
   });
-
-  return JSON.parse(response.text);
 }
