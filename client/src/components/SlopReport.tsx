@@ -25,6 +25,18 @@ function scoreLabel(score: number): string {
   return 'Mostly clean';
 }
 
+function scoreColorClass(score: number): string {
+  if (score >= 70) return 'text-[#cf222e]';
+  if (score >= 35) return 'text-[#9a6700]';
+  return 'text-[#1f883d]';
+}
+
+function severityColorClass(severity: Finding['severity']): string {
+  if (severity === 'high') return 'text-[#cf222e]';
+  if (severity === 'medium') return 'text-[#9a6700]';
+  return 'text-[#59636e]';
+}
+
 export function SlopReport({ report }: SlopReportProps) {
   const [tab, setTab] = useState<'desktop' | 'mobile'>('desktop');
 
@@ -37,13 +49,23 @@ export function SlopReport({ report }: SlopReportProps) {
   return (
     <section className="space-y-6">
       <div className="rounded-md border border-[#d0d7de] bg-[#ffffff] p-4 sm:p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-4 border-b border-[#d0d7de] pb-4 mb-4">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-[#d0d7de] pb-4 mb-4">
+          <div className="min-w-0 flex-1">
             <h2 className="text-base font-semibold text-[#1f2328]">Audit report</h2>
             <p className="mt-1 text-sm text-[#59636e]">{report.summary}</p>
+            {report.scannedFiles.length > 0 && (
+              <p className="mt-2 text-xs text-[#59636e]">
+                Scanned files:{' '}
+                <span className="font-mono text-[#1f2328]">
+                  {report.scannedFiles.map((f) => f.path).join(', ')}
+                </span>
+              </p>
+            )}
           </div>
-          <div className="rounded-md border border-[#d0d7de] bg-[#f6f8fa] px-4 py-2 text-right">
-            <div className="text-2xl font-bold text-[#1f2328]">{report.score} / 100</div>
+          <div className="shrink-0 rounded-md border border-[#d0d7de] bg-[#f6f8fa] px-4 py-2 text-left sm:text-right">
+            <div className={`text-2xl font-bold ${scoreColorClass(report.score)}`}>
+              {report.score} / 100
+            </div>
             <div className="text-xs text-[#59636e]">{scoreLabel(report.score)}</div>
           </div>
         </div>
@@ -51,6 +73,44 @@ export function SlopReport({ report }: SlopReportProps) {
         {report.browserError && (
           <div className="mb-4 rounded-md border border-[#d0d7de] bg-[#f6f8fa] p-3 text-sm text-[#59636e]">
             Live browser check skipped: {report.browserError}
+          </div>
+        )}
+
+        {report.dom && (
+          <div className="mb-6">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[#59636e] mb-2">
+              Live browser checks
+            </h3>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-md border border-[#d0d7de] bg-[#f6f8fa] p-3">
+                <div className="text-xs text-[#59636e]">Buttons without handlers</div>
+                <div className="mt-1 text-lg font-semibold text-[#1f2328]">
+                  {report.dom.buttonsWithoutInlineHandler.length}
+                </div>
+              </div>
+              <div className="rounded-md border border-[#d0d7de] bg-[#f6f8fa] p-3">
+                <div className="text-xs text-[#59636e]">Empty # links</div>
+                <div className="mt-1 text-lg font-semibold text-[#1f2328]">
+                  {report.dom.emptyLinks.length}
+                </div>
+              </div>
+              <div className="rounded-md border border-[#d0d7de] bg-[#f6f8fa] p-3">
+                <div className="text-xs text-[#59636e]">Images missing alt</div>
+                <div className="mt-1 text-lg font-semibold text-[#1f2328]">
+                  {report.dom.imagesWithoutAlt.length}
+                </div>
+              </div>
+              <div className="rounded-md border border-[#d0d7de] bg-[#f6f8fa] p-3">
+                <div className="text-xs text-[#59636e]">Mobile overflow</div>
+                <div
+                  className={`mt-1 text-lg font-semibold ${
+                    report.dom.mobileHorizontalOverflow ? 'text-[#cf222e]' : 'text-[#1f883d]'
+                  }`}
+                >
+                  {report.dom.mobileHorizontalOverflow ? 'Yes' : 'No'}
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -104,7 +164,9 @@ export function SlopReport({ report }: SlopReportProps) {
                       <span className="text-sm font-semibold text-[#1f2328]">{item.title}</span>
                       <div className="flex items-center gap-3 text-xs">
                         <span className="font-mono text-[#59636e]">{item.file}</span>
-                        <span className="font-medium uppercase text-[#59636e]">{item.severity}</span>
+                        <span className={`font-semibold uppercase ${severityColorClass(item.severity)}`}>
+                          {item.severity}
+                        </span>
                       </div>
                     </div>
                     <p className="text-sm text-[#1f2328]">{item.reason}</p>

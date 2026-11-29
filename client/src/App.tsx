@@ -74,8 +74,8 @@ export function App() {
     }
   }
 
-  async function handleCreatePr(githubToken: string) {
-    if (!report || patches.length === 0) return;
+  async function handleCreatePr(githubToken: string, selectedPatches: PatchItem[]) {
+    if (!report || selectedPatches.length === 0) return;
     setCreatingPr(true);
     setPrError(null);
     setPrResult(null);
@@ -87,7 +87,7 @@ export function App() {
         body: JSON.stringify({
           repoUrl,
           githubToken,
-          patches,
+          patches: selectedPatches,
           summary: report.summary,
         }),
       });
