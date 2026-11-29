@@ -21,7 +21,13 @@ app.post('/api/scan', async (req, res) => {
       return res.status(400).json({ error: 'GitHub repo URL is required.' });
     }
 
-    const { owner, repo } = parseRepoUrl(repoUrl);
+    let parsed;
+    try {
+      parsed = parseRepoUrl(repoUrl);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+    const { owner, repo } = parsed;
     const token = typeof githubToken === 'string' && githubToken.trim() ? githubToken.trim() : undefined;
 
     const [repoResult, browserResult] = await Promise.all([
@@ -94,7 +100,13 @@ app.post('/api/create-pr', async (req, res) => {
       return res.status(400).json({ error: 'Repo URL, GitHub token, and patches are required.' });
     }
 
-    const { owner, repo } = parseRepoUrl(repoUrl);
+    let parsed;
+    try {
+      parsed = parseRepoUrl(repoUrl);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+    const { owner, repo } = parsed;
     const repoResult = await fetchRepoFiles(owner, repo, githubToken.trim());
 
     const prBody = [

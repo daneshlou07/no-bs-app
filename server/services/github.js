@@ -51,8 +51,23 @@ function isCandidateFile(item) {
   return ALLOWED_EXT.test(lower);
 }
 
+async function fetchWithRetry(url, options = {}, retries = 2) {
+  let lastErr;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await fetch(url, { ...options, signal: AbortSignal.timeout(10000) });
+    } catch (err) {
+      lastErr = err;
+      if (i < retries) {
+        await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function ghFetch(url, token) {
-  const res = await fetch(url, { headers: ghHeaders(token) });
+  const res = await fetchWithRetry(url, { headers: ghHeaders(token) });
   if (!res.ok) {
     const text = await res.text();
     let msg = text;
@@ -80,12 +95,12 @@ export async function fetchRepoFiles(owner, repo, token) {
     .sort((a, b) => scoreFilePriority(b.path) - scoreFilePriority(a.path))
     .slice(0, 8);
 
-  const files = await Promise.all(
+  const settled = await Promise.allSettled(
     candidates.map(async (item) => {
       const encodedPath = item.path.split('/').map(encodeURIComponent).join('/');
       const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${encodedPath}`;
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(rawUrl, { headers });
+      const res = await fetchWithRetry(rawUrl, { headers });
       if (!res.ok) {
         return null;
       }
@@ -94,9 +109,13 @@ export async function fetchRepoFiles(owner, repo, token) {
     })
   );
 
+  const files = settled
+    .filter((r) => r.status === 'fulfilled' && r.value)
+    .map((r) => r.value);
+
   return {
     branch,
-    files: files.filter(Boolean),
+    files,
   };
 }
 

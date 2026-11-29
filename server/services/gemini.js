@@ -1,10 +1,11 @@
 import { GoogleGenAI, Type } from '@google/genai';
 
 const DEFAULT_MODELS = [
-  'gemini-3.6-flash',
-  'gemini-3.5-flash',
   'gemini-3-flash-preview',
   'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash',
   'gemini-3.8-flash',
   'gemini-4-hydrogen',
 ];
@@ -28,25 +29,23 @@ function isRetryableModelError(err) {
   const name = String(err?.name || '');
   if (/TimeoutError|AbortError/i.test(name)) return true;
   const msg = String(err?.message || err || '');
-  return /\b(504|503|429|404)\b|DEADLINE_EXCEEDED|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|ETIMEDOUT|timeout/i.test(msg);
+  return /\b(504|503|429|404)\b|DEADLINE_EXCEEDED|UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|fetch failed|timeout|socket/i.test(msg);
 }
 
 async function generateJsonWithFallback(ai, models, { contents, config }) {
-  let lastError;
   for (const model of models) {
     try {
       const response = await ai.models.generateContent({ model, contents, config });
       return JSON.parse(response.text);
     } catch (err) {
-      lastError = err;
       if (isRetryableModelError(err)) {
-        console.warn(`Model ${model} unavailable, trying next...`);
+        console.warn(`Model ${model} failed (${err?.status || err?.code || err?.name || 'error'}), trying next...`);
         continue;
       }
       throw err;
     }
   }
-  throw lastError;
+  throw new Error('All Gemini models are busy or rate-limited right now. Wait 30 seconds and try again.');
 }
 
 const SCAN_SCHEMA = {
