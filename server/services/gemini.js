@@ -1,0 +1,159 @@
+import { GoogleGenAI, Type } from '@google/genai';
+
+function getClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || !apiKey.trim()) {
+    throw new Error('GEMINI_API_KEY missing. Add it to your .env file or Cloud Run environment variables.');
+  }
+  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  return { ai: new GoogleGenAI({ apiKey: apiKey.trim() }), model };
+}
+
+const SCAN_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    score: {
+      type: Type.INTEGER,
+      description: 'Slop and ship-blocker score from 0 (clean) to 100 (heavy slop and critical bugs).',
+    },
+    summary: {
+      type: Type.STRING,
+      description: 'Short plain-English summary of the main problems found.',
+    },
+    findings: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          category: {
+            type: Type.STRING,
+            enum: ['dead-ui', 'visual-slop', 'security', 'accessibility'],
+          },
+          severity: {
+            type: Type.STRING,
+            enum: ['high', 'medium', 'low'],
+          },
+          file: { type: Type.STRING },
+          title: { type: Type.STRING },
+          reason: { type: Type.STRING },
+          fixHint: { type: Type.STRING },
+        },
+        required: ['id', 'category', 'severity', 'file', 'title', 'reason', 'fixHint'],
+      },
+    },
+  },
+  required: ['score', 'summary', 'findings'],
+};
+
+const FIX_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    patches: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          file: { type: Type.STRING },
+          after: { type: Type.STRING },
+          explanation: { type: Type.STRING },
+        },
+        required: ['file', 'after', 'explanation'],
+      },
+    },
+  },
+  required: ['patches'],
+};
+
+export async function scanWithGemini({ files, dom, screenshots }) {
+  const { ai, model } = getClient();
+
+  const fileText = files
+    .map((f) => `--- FILE: ${f.path} ---\n${f.content}`)
+    .join('\n\n');
+
+  const domText = dom
+    ? `Live browser DOM checks:\n${JSON.stringify(dom, null, 2)}`
+    : 'No live site URL provided or live browser check skipped.';
+
+  const parts = [];
+  if (screenshots?.desktop) {
+    parts.push({ text: 'Desktop screenshot (1280x800):' });
+    parts.push({
+      inlineData: {
+        mimeType: 'image/jpeg',
+        data: screenshots.desktop,
+      },
+    });
+  }
+  if (screenshots?.mobile) {
+    parts.push({ text: 'Mobile screenshot (390x844):' });
+    parts.push({
+      inlineData: {
+        mimeType: 'image/jpeg',
+        data: screenshots.mobile,
+      },
+    });
+  }
+
+  parts.push({
+    text: `Inspect these repository files and live site data.\n\n${domText}\n\nRepository files:\n${fileText}`,
+  });
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: parts,
+    config: {
+      systemInstruction: [
+        'You are no-BS, a strict pre-ship QA and anti-slop code auditor for web apps.',
+        'Inspect the repo files, DOM checks, and any screenshots provided.',
+        'Find concrete, real problems across exactly 4 categories:',
+        '1. "dead-ui": dead buttons with no working handler, empty "#" links, fake placeholder stats (like 99.9% uptime or 500K users), dummy forms.',
+        '2. "visual-slop": AI glow blobs, purple-to-blue gradients, eyebrow pill badges, emojis in headings/nav/buttons, robotic buzzwords ("seamlessly", "leverage", "paradigms", "ecosystem", "crucially"), horizontal mobile overflow.',
+        '3. "security": hardcoded API keys or secrets, committed .env files, obvious runtime bugs.',
+        '4. "accessibility": low text contrast, images missing alt text, inputs missing labels, missing focus outlines.',
+        'Write titles, reasons, and fix hints in short, plain English. Never invent files that do not exist.',
+        'Score 0 to 100 where higher means more slop and ship blockers.',
+      ].join(' '),
+      responseMimeType: 'application/json',
+      responseSchema: SCAN_SCHEMA,
+    },
+  });
+
+  return JSON.parse(response.text);
+}
+
+export async function generateFixes({ files, findings }) {
+  const { ai, model } = getClient();
+
+  const fileText = files
+    .map((f) => `--- FILE: ${f.path} ---\n${f.content}`)
+    .join('\n\n');
+
+  const response = await ai.models.generateContent({
+    model,
+    contents: [
+      {
+        text: `Findings to fix:\n${JSON.stringify(findings, null, 2)}\n\nOriginal files:\n${fileText}`,
+      },
+    ],
+    config: {
+      systemInstruction: [
+        'You are no-BS, an automated code fixer.',
+        'Return full, valid, ready-to-commit file contents in "after" for only the files that need changes (at most 4 files).',
+        'Rules:',
+        '- Keep the app working and preserve valid structure.',
+        '- Make minimal, clean fixes for the reported findings.',
+        '- Remove fake placeholder stats rather than inventing new fake numbers.',
+        '- Replace hardcoded API keys or secrets with safe environment/config placeholders (do not leave secret strings in code).',
+        '- Fix dead buttons by wiring a simple real handler or replacing dummy links/buttons cleanly, and fix accessibility (contrast, alt text, labels, responsive mobile width).',
+        '- Remove AI gradients, glow blobs, eyebrow pills, UI emojis, and robotic buzzwords, replacing copy with clear plain English.',
+        '- The "file" path must match the exact path from the original files list.',
+      ].join(' '),
+      responseMimeType: 'application/json',
+      responseSchema: FIX_SCHEMA,
+    },
+  });
+
+  return JSON.parse(response.text);
+}
