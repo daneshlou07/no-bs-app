@@ -58,6 +58,8 @@ export function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          repoUrl,
+          branch: report.branch,
           files: report.scannedFiles,
           findings: report.findings,
         }),
@@ -66,7 +68,11 @@ export function App() {
       if (!res.ok) {
         throw new Error(data.error || 'Could not generate fixes.');
       }
-      setPatches(data.patches || []);
+      const nextPatches = data.patches || [];
+      setPatches(nextPatches);
+      if (nextPatches.length === 0) {
+        setFixError('No code changes were generated for the scanned files.');
+      }
     } catch (err) {
       setFixError(err instanceof Error ? err.message : 'Could not generate fixes.');
     } finally {

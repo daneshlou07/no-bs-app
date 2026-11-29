@@ -10,7 +10,7 @@ const DEFAULT_MODELS = [
   'gemini-4-hydrogen',
 ];
 
-function getClient() {
+function getClient(timeoutMs = 30000) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || !apiKey.trim()) {
     throw new Error('GEMINI_API_KEY missing. Add it to your .env file or Cloud Run environment variables.');
@@ -18,7 +18,7 @@ function getClient() {
   const configured = process.env.GEMINI_MODEL?.trim();
   const models = [...new Set([configured, ...DEFAULT_MODELS].filter(Boolean))];
   return {
-    ai: new GoogleGenAI({ apiKey: apiKey.trim(), httpOptions: { timeout: 25000 } }),
+    ai: new GoogleGenAI({ apiKey: apiKey.trim(), httpOptions: { timeout: timeoutMs } }),
     models,
   };
 }
@@ -105,7 +105,7 @@ const FIX_SCHEMA = {
 };
 
 export async function scanWithGemini({ files, dom, screenshots }) {
-  const { ai, models } = getClient();
+  const { ai, models } = getClient(30000);
 
   const fileText = files
     .map((f) => `--- FILE: ${f.path} ---\n${f.content}`)
@@ -146,11 +146,11 @@ export async function scanWithGemini({ files, dom, screenshots }) {
         'You are no-BS, a strict pre-ship QA and anti-slop code auditor for web apps.',
         'Inspect the repo files, DOM checks, and any screenshots provided.',
         'Find concrete, real problems across exactly 4 categories:',
-        '1. "dead-ui": dead buttons with no working handler, empty "#" links, fake placeholder stats (like 99.9% uptime or 500K users), dummy forms.',
+        '1. "dead-ui": dead buttons with no working handler, empty "#" links, fake placeholder stats (like 99.9% uptime or 500K users), dummy forms. Note: buttonsWithoutInlineHandler only checks inline HTML onclick attributes (React/Vue apps bind click handlers in JS/TS), so only flag a button as dead if the source code confirms it has no click or submit handler.',
         '2. "visual-slop": AI glow blobs, purple-to-blue gradients, eyebrow pill badges, emojis in headings/nav/buttons, robotic buzzwords ("seamlessly", "leverage", "paradigms", "ecosystem", "crucially"), horizontal mobile overflow.',
         '3. "security": hardcoded API keys or secrets, committed .env files, obvious runtime bugs.',
         '4. "accessibility": low text contrast, images missing alt text, inputs missing labels, missing focus outlines.',
-        'Write titles, reasons, and fix hints in short, plain English. Never invent files that do not exist.',
+        'Write titles, reasons, and fix hints in short, plain English. Prefer reporting exact file paths from the provided repository files. Never invent files that do not exist.',
         'Score 0 to 100 where higher means more slop and ship blockers.',
       ].join(' '),
       responseMimeType: 'application/json',
@@ -160,9 +160,15 @@ export async function scanWithGemini({ files, dom, screenshots }) {
 }
 
 export async function generateFixes({ files, findings }) {
-  const { ai, models } = getClient();
+  const { ai, models } = getClient(60000);
 
-  const fileText = files
+  const findingPaths = new Set((findings || []).map((f) => f.file).filter(Boolean));
+  let targetFiles = files.filter((f) => findingPaths.has(f.path)).slice(0, 4);
+  if (targetFiles.length === 0) {
+    targetFiles = files.slice(0, 3);
+  }
+
+  const fileText = targetFiles
     .map((f) => `--- FILE: ${f.path} ---\n${f.content}`)
     .join('\n\n');
 

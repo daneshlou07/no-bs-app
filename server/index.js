@@ -3,7 +3,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createTwoFilesPatch } from 'diff';
-import { parseRepoUrl, fetchRepoFiles, createFixPR } from './services/github.js';
+import { parseRepoUrl, fetchRepoFiles, fetchSpecificFiles, createFixPR } from './services/github.js';
 import { auditLiveSite } from './services/browser.js';
 import { scanWithGemini, generateFixes } from './services/gemini.js';
 
@@ -62,7 +62,7 @@ app.post('/api/scan', async (req, res) => {
 
 app.post('/api/fix', async (req, res) => {
   try {
-    const { files, findings } = req.body || {};
+    const { repoUrl, branch, files, findings, githubToken } = req.body || {};
     if (!Array.isArray(files) || files.length === 0) {
       return res.status(400).json({ error: 'Scanned files are required to generate fixes.' });
     }
@@ -70,8 +70,33 @@ app.post('/api/fix', async (req, res) => {
       return res.status(400).json({ error: 'Findings are required to generate fixes.' });
     }
 
-    const aiFixes = await generateFixes({ files, findings });
     const fileMap = new Map(files.map((f) => [f.path, f.content]));
+    const findingPaths = [...new Set(findings.map((f) => f?.file).filter(Boolean))];
+    const missingPaths = findingPaths.filter((p) => !fileMap.has(p));
+
+    if (missingPaths.length > 0 && typeof repoUrl === 'string' && repoUrl.trim()) {
+      try {
+        const { owner, repo } = parseRepoUrl(repoUrl);
+        const token = typeof githubToken === 'string' && githubToken.trim() ? githubToken.trim() : undefined;
+        const extraFiles = await fetchSpecificFiles(owner, repo, branch || 'main', missingPaths, token);
+        for (const f of extraFiles) {
+          fileMap.set(f.path, f.content);
+        }
+      } catch {
+        // proceed with already-scanned files if extra fetch fails
+      }
+    }
+
+    const allFiles = Array.from(fileMap.entries()).map(([filePath, content]) => ({ path: filePath, content }));
+    let targetFiles = findingPaths
+      .filter((p) => fileMap.has(p))
+      .slice(0, 4)
+      .map((p) => ({ path: p, content: fileMap.get(p) }));
+    if (targetFiles.length === 0) {
+      targetFiles = allFiles.slice(0, 3);
+    }
+
+    const aiFixes = await generateFixes({ files: targetFiles, findings });
 
     const patches = (aiFixes.patches || [])
       .filter((p) => fileMap.has(p.file) && typeof p.after === 'string' && p.after !== fileMap.get(p.file))

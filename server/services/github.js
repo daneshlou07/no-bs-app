@@ -32,9 +32,10 @@ function scoreFilePriority(path) {
   if (lower === 'index.html' || lower.endsWith('/index.html')) return 100;
   if (lower.includes('.env')) return 95;
   if (/src\/app\.(tsx|jsx|ts|js)$/.test(lower) || /^app\.(js|ts)$/.test(lower)) return 90;
+  if (/(^|\/)pages\/.*\.(tsx|jsx|ts|js)$/.test(lower)) return 86;
   if (/\.html$/.test(lower)) return 85;
-  if (/\.(tsx|jsx)$/.test(lower)) return 80;
-  if (/\.css$/.test(lower)) return 75;
+  if (/\.css$/.test(lower)) return 82;
+  if (/\.(tsx|jsx)$/.test(lower)) return 78;
   if (/\.(ts|js)$/.test(lower)) return 70;
   if (lower === 'package.json') return 60;
   return 20;
@@ -85,6 +86,29 @@ async function ghFetch(url, token) {
   return res.json();
 }
 
+async function fetchRawFile(owner, repo, branch, filePath, token) {
+  const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+  const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${encodedPath}`;
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fetchWithRetry(rawUrl, { headers });
+  if (!res.ok) {
+    return null;
+  }
+  const content = await res.text();
+  return { path: filePath, content };
+}
+
+export async function fetchSpecificFiles(owner, repo, branch, paths, token) {
+  const unique = [...new Set(paths.map((p) => String(p || '').trim()).filter(Boolean))].slice(0, 4);
+  if (unique.length === 0) return [];
+  const settled = await Promise.allSettled(
+    unique.map((filePath) => fetchRawFile(owner, repo, branch, filePath, token))
+  );
+  return settled
+    .filter((r) => r.status === 'fulfilled' && r.value)
+    .map((r) => r.value);
+}
+
 export async function fetchRepoFiles(owner, repo, token) {
   const repoInfo = await ghFetch(`${GH_API}/repos/${owner}/${repo}`, token);
   const branch = repoInfo.default_branch || 'main';
@@ -96,17 +120,7 @@ export async function fetchRepoFiles(owner, repo, token) {
     .slice(0, 8);
 
   const settled = await Promise.allSettled(
-    candidates.map(async (item) => {
-      const encodedPath = item.path.split('/').map(encodeURIComponent).join('/');
-      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${encodedPath}`;
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetchWithRetry(rawUrl, { headers });
-      if (!res.ok) {
-        return null;
-      }
-      const content = await res.text();
-      return { path: item.path, content };
-    })
+    candidates.map((item) => fetchRawFile(owner, repo, branch, item.path, token))
   );
 
   const files = settled
